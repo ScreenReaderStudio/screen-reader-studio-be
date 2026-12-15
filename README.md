@@ -14,9 +14,114 @@
   <a href="https://github.com/ScreenReaderStudio/ScreenReaderStudio-BE">Backend Repository</a>
 </p>
 
+# 🚀 Getting Started
+
+## 요구 사항
+
+- Node.js 24 (`.node-version`: `24.22.1`, `package.json`의 `engines`: `>=24.22.1 <25`)
+- Supabase 프로젝트 (서비스 데이터와 분석 작업 큐로 사용)
+
+## 환경 변수 설정
+
+프로젝트는 개발 환경과 프로덕션 환경을 구분하여 관리합니다.
+
+### 1. 환경 변수 파일 생성
+
+`.env.example` 파일을 참고하여 환경에 맞는 파일을 생성하세요:
+
+- **개발 환경**: `.env.development` 파일 생성
+- **프로덕션 환경**: `.env.production` 파일 생성
+
+### 2. 필요한 환경 변수
+
+```env
+# 서버 포트
+PORT=8080
+
+# 프론트엔드 URL
+# 개발 환경: http://localhost:3000
+# 프로덕션 환경: https://your-production-frontend-url.com
+FRONTEND_URL=http://localhost:3000
+
+# Supabase 설정
+SUPABASE_URL=your_supabase_url_here
+SUPABASE_SERVICE_KEY=your_supabase_service_key_here
+
+# JWT Secret
+# 개발 환경: 임의의 문자열 가능
+# 프로덕션 환경: 강력한 랜덤 문자열 필수
+JWT_SECRET=your_jwt_secret_here
+
+# 카카오 로그인 설정
+KAKAO_REST_API_KEY=your_kakao_rest_api_key_here
+# 개발 환경: http://localhost:3000/auth/kakao/callback
+# 프로덕션 환경: https://your-production-frontend-url.com/auth/kakao/callback
+KAKAO_REDIRECT_URI=http://localhost:3000/auth/kakao/callback
+```
+
+### 3. 선택 환경 변수
+
+- `PUPPETEER_DISABLE_SANDBOX`: `true`이면 Chromium을 sandbox 없이 실행합니다. sandbox를 쓸 수 없는
+  컨테이너 환경에서만 사용하고, 이때는 격리된 컨테이너와 외부 네트워크 접근 제한을 함께 적용해야
+  합니다.
+- 분석 작업 큐 설정(`ANALYSIS_JOB_*`)은 [비동기 분석 작업 운영](#비동기-분석-작업-운영)을, 분석 제한
+  시간 설정(`ANALYSIS_TIMEOUT_MS` 등)은 `src/services/analysis/config.js`를 참고하세요.
+
+## 데이터베이스 준비
+
+`supabase/migrations`의 SQL migration을 Supabase에 적용해야 분석 작업 API가 동작합니다. 자세한
+내용은 [비동기 분석 작업 운영](#비동기-분석-작업-운영)을 참고하세요.
+
+> **참고**: migration은 `analysis_jobs` 테이블을 만들고 기존 `analyses` 테이블에 열을 추가합니다.
+> `users`와 `analyses` 테이블은 migration에 포함되어 있지 않으므로, 새 Supabase 프로젝트에서는
+> migration을 적용하기 전에 두 테이블이 있어야 합니다.
+
+## 개발 환경 실행
+
+```bash
+# 의존성 설치 (postinstall 단계에서 Puppeteer용 Chrome을 함께 내려받습니다)
+npm install
+
+# 개발 서버 실행 (개발 환경)
+npm run dev
+```
+
+개발 서버는 기본적으로 `http://localhost:8080`에서 실행됩니다.
+
+## 테스트와 lint
+
+```bash
+npm test
+npm run lint
+```
+
+## 프로덕션 실행
+
+```bash
+# 프로덕션 서버 실행
+npm run start
+# 또는
+npm run start:prod
+```
+
+> **참고**: 서버는 `NODE_ENV` 환경 변수에 따라 자동으로 적절한 `.env` 파일을 로드합니다.
+>
+> - `NODE_ENV=development` → `.env.development` 파일 사용
+> - `NODE_ENV=production` → `.env.production` 파일 사용
+
 # 📖 Table of Contents
 
 - [ScreenReaderStudio](#screenreaderstudio)
+- [🚀 Getting Started](#-getting-started)
+  - [요구 사항](#요구-사항)
+  - [환경 변수 설정](#환경-변수-설정)
+    - [1. 환경 변수 파일 생성](#1-환경-변수-파일-생성)
+    - [2. 필요한 환경 변수](#2-필요한-환경-변수)
+    - [3. 선택 환경 변수](#3-선택-환경-변수)
+  - [데이터베이스 준비](#데이터베이스-준비)
+  - [개발 환경 실행](#개발-환경-실행)
+  - [테스트와 lint](#테스트와-lint)
+  - [프로덕션 실행](#프로덕션-실행)
 - [📖 Table of Contents](#-table-of-contents)
 - [**🛠 Tech Stacks**](#-tech-stacks)
   - [Client](#client)
