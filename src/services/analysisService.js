@@ -28,21 +28,23 @@ export const saveAnalysis = async ({
     throw new Error('selectedScreenReader는 문자열이어야 합니다.');
   }
 
-  if (sourceJobId) {
-    const { data: existing, error: findError } = await supabase
-      .from('analyses')
-      .select('id')
-      .eq('user_id', userId)
-      .eq('source_job_id', sourceJobId)
-      .maybeSingle();
+  if (!sourceJobId || typeof sourceJobId !== 'string') {
+    throw new Error('공유할 분석 작업 ID가 필요합니다.');
+  }
 
-    if (findError) {
-      throw new Error('기존 공유 분석 결과 조회에 실패했습니다.', { cause: findError });
-    }
+  const { data: existing, error: findError } = await supabase
+    .from('analyses')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('source_job_id', sourceJobId)
+    .maybeSingle();
 
-    if (existing) {
-      return existing.id;
-    }
+  if (findError) {
+    throw new Error('기존 공유 분석 결과 조회에 실패했습니다.', { cause: findError });
+  }
+
+  if (existing) {
+    return existing.id;
   }
 
   const { data, error } = await supabase
@@ -54,14 +56,14 @@ export const saveAnalysis = async ({
         accessibility_analysis: accessibilityAnalysis,
         screen_reader_script: screenReaderScript,
         selected_screen_reader: selectedScreenReader,
-        ...(sourceJobId ? { source_job_id: sourceJobId } : {}),
+        source_job_id: sourceJobId,
       },
     ])
     .select('id')
     .single();
 
   if (error) {
-    if (sourceJobId && error.code === '23505') {
+    if (error.code === '23505') {
       const { data: existing } = await supabase
         .from('analyses')
         .select('id')

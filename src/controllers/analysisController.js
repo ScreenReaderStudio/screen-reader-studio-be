@@ -6,6 +6,7 @@ import {
 } from '../services/analysis/errors.js';
 import { saveAnalysis, getAnalysisById } from '../services/analysisService.js';
 import { getJob } from '../services/analysisJobs/repository.js';
+import { SECRET_PATTERN, UUID_PATTERN } from './analysisJobController.js';
 
 export const performAnalysis = async (req, res) => {
   const abortController = new AbortController();
@@ -67,78 +68,47 @@ export const performAnalysis = async (req, res) => {
 
 export const saveAnalysisResult = async (req, res) => {
   try {
-    let { pageContent, accessibilityAnalysis, screenReaderScript, selectedScreenReader } = req.body;
     const userId = req.userId;
-    const sourceJobId = req.body.jobId;
+    const jobId = req.body?.jobId;
+    const accessToken = req.get('X-Analysis-Job-Token') ?? '';
 
     if (!userId) {
       return res.status(401).json({ message: '인증되지 않은 사용자입니다.' });
     }
 
-    if (sourceJobId) {
-      const accessToken = req.get('X-Analysis-Job-Token') ?? '';
-      const job = await getJob(sourceJobId, accessToken);
-
-      if (!job) {
-        return res
-          .status(404)
-          .json({ code: 'JOB_NOT_FOUND', message: '분석 작업을 찾을 수 없습니다.' });
-      }
-
-      if (job.status !== 'succeeded' || !job.result) {
-        return res
-          .status(409)
-          .json({ code: 'JOB_NOT_READY', message: '분석 결과가 아직 준비되지 않았습니다.' });
-      }
-
-      ({ pageContent, accessibilityAnalysis, screenReaderScript } = job.result);
-      selectedScreenReader =
-        job.result.selectedScreenReader ?? job.screen_reader ?? req.body.selectedScreenReader;
-    }
-
-    if (!pageContent || typeof pageContent !== 'string' || pageContent.trim().length === 0) {
+    // 공유 데이터는 서버가 완료한 작업 결과로만 만든다. 클라이언트가 보낸 결과는 받지 않는다.
+    if (typeof jobId !== 'string' || jobId.length === 0) {
       return res.status(400).json({
-        message: 'pageContent 필드는 비어 있지 않은 문자열이어야 합니다.',
+        code: 'INVALID_REQUEST',
+        message: '공유할 분석 작업 ID가 필요합니다.',
       });
     }
 
-    if (
-      !accessibilityAnalysis ||
-      typeof accessibilityAnalysis !== 'object' ||
-      Object.keys(accessibilityAnalysis).length === 0
-    ) {
-      return res.status(400).json({
-        message: 'accessibilityAnalysis 필드는 비어 있지 않은 객체여야 합니다.',
-      });
+    const job =
+      UUID_PATTERN.test(jobId) && SECRET_PATTERN.test(accessToken)
+        ? await getJob(jobId, accessToken)
+        : null;
+
+    if (!job) {
+      return res
+        .status(404)
+        .json({ code: 'JOB_NOT_FOUND', message: '분석 작업을 찾을 수 없습니다.' });
     }
 
-    if (
-      !screenReaderScript ||
-      !Array.isArray(screenReaderScript) ||
-      screenReaderScript.length === 0
-    ) {
-      return res.status(400).json({
-        message: 'screenReaderScript 필드는 비어 있지 않은 배열이어야 합니다.',
-      });
+    if (job.status !== 'succeeded' || !job.result) {
+      return res
+        .status(409)
+        .json({ code: 'JOB_NOT_READY', message: '분석 결과가 아직 준비되지 않았습니다.' });
     }
 
-    if (
-      !selectedScreenReader ||
-      typeof selectedScreenReader !== 'string' ||
-      selectedScreenReader.trim().length === 0
-    ) {
-      return res.status(400).json({
-        message: 'selectedScreenReader 필드는 비어 있지 않은 문자열이어야 합니다.',
-      });
-    }
-
+    const { pageContent, accessibilityAnalysis, screenReaderScript } = job.result;
     const analysisId = await saveAnalysis({
       userId,
       pageContent,
       accessibilityAnalysis,
       screenReaderScript,
-      selectedScreenReader,
-      sourceJobId,
+      selectedScreenReader: job.result.selectedScreenReader ?? job.screen_reader,
+      sourceJobId: jobId,
     });
 
     res.status(201).json({ id: analysisId, message: '분석 결과가 성공적으로 저장되었습니다.' });
