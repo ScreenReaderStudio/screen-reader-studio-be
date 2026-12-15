@@ -83,6 +83,10 @@ describe('createBrowserLaunchOptions', () => {
     assert.equal(options.args.includes('--no-sandbox'), false);
   });
 
+  it('데스크톱 화면 크기로 페이지를 연다', () => {
+    assert.deepEqual(createBrowserLaunchOptions({}).defaultViewport, { width: 1280, height: 800 });
+  });
+
   it('명시적으로 설정한 환경에서만 Chromium sandbox를 비활성화한다', () => {
     const options = createBrowserLaunchOptions({
       PUPPETEER_DISABLE_SANDBOX: 'true',

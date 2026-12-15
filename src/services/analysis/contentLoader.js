@@ -1,4 +1,4 @@
-import { MAX_HTML_LENGTH, NAVIGATION_TIMEOUT_MS, NETWORK_IDLE_TIMEOUT_MS } from './config.js';
+import { MAX_HTML_LENGTH, NAVIGATION_TIMEOUT_MS } from './config.js';
 import {
   AnalysisCancelledError,
   AnalysisError,
@@ -9,6 +9,7 @@ import {
   UnsupportedContentError,
 } from './errors.js';
 import { assertPublicHttpUrl } from './networkPolicy.js';
+import { capturePageSnapshot, waitForPageToSettle } from './pageSnapshot.js';
 
 const highlighterScript = `
   const highlightStyle = '3px solid #FF0000';
@@ -53,32 +54,15 @@ export function injectHighlighterScript(htmlContent) {
   return `<script>${highlighterScript}</script>${htmlContent}`;
 }
 
-function throwIfAborted(signal) {
-  if (!signal?.aborted) {
-    return;
-  }
+async function settlePage(page, signal) {
+  const { elapsedMs, ...steps } = await waitForPageToSettle(page, { signal });
+  const pendingSteps = Object.keys(steps).filter((step) => steps[step] === false);
 
-  if (signal.reason instanceof Error) {
-    throw signal.reason;
-  }
-
-  throw new AnalysisCancelledError();
-}
-
-async function waitForBriefNetworkIdle(page, signal) {
-  try {
-    await page.waitForNetworkIdle({
-      idleTime: 500,
-      timeout: NETWORK_IDLE_TIMEOUT_MS,
-      signal,
-    });
-  } catch (error) {
-    throwIfAborted(signal);
-
-    if (error?.name !== 'TimeoutError') {
-      throw error;
-    }
-  }
+  // 운영 환경에서 대기 시간이 모자란지 판단할 수 있도록, 끝내지 못한 단계와 걸린 시간만 남긴다.
+  console.info(
+    `페이지 렌더링 대기 ${elapsedMs}ms` +
+      (pendingSteps.length > 0 ? ` (미완료: ${pendingSteps.join(', ')})` : '')
+  );
 }
 
 function mapNavigationError(error, signal) {
@@ -144,13 +128,13 @@ export async function loadPageContent(
         signal,
       });
       validateNavigationResponse(response);
-      await waitForBriefNetworkIdle(page, signal);
+      await settlePage(page, signal);
       throwIfRequestWasBlocked(networkPolicy);
     } catch (error) {
       throw networkPolicy?.getBlockedRequestError() ?? mapNavigationError(error, signal);
     }
 
-    return page.content();
+    return capturePageSnapshot(page);
   }
 
   if (htmlContent) {
@@ -166,13 +150,13 @@ export async function loadPageContent(
         timeout: NAVIGATION_TIMEOUT_MS,
         signal,
       });
-      await waitForBriefNetworkIdle(page, signal);
+      await settlePage(page, signal);
       throwIfRequestWasBlocked(networkPolicy);
     } catch (error) {
       throw networkPolicy?.getBlockedRequestError() ?? mapNavigationError(error, signal);
     }
 
-    return page.content();
+    return capturePageSnapshot(page);
   }
 
   throw new InvalidAnalysisTargetError('URL 또는 HTML 콘텐츠 중 하나는 반드시 제공되어야 합니다.');
