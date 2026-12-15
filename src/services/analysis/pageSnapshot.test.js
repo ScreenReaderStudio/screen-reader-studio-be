@@ -98,6 +98,40 @@ describe('capturePageSnapshot', () => {
       await page.close();
     }
   });
+
+  it('규칙 수가 같아도 CSSOM으로 바뀐 규칙 내용을 반영한다', async () => {
+    const page = await openPage(`<!doctype html>
+      <html><head><style id="toggled">.panel { display: none; }</style></head><body>
+        <script>
+          document.getElementById('toggled').sheet.cssRules[0].style.display = 'block';
+        </script>
+      </body></html>`);
+
+    try {
+      const snapshot = await capturePageSnapshot(page);
+
+      assert.ok(snapshot.includes('.panel { display: block; }'));
+      assert.ok(!snapshot.includes('display: none'));
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('url(이 아주 많이 반복된 CSS도 오래 걸리지 않고 직렬화한다', async () => {
+    const page = await openPage(
+      `<!doctype html><html><head><style>/*${'url('.repeat(32_000)}*/</style></head></html>`
+    );
+
+    try {
+      const startedAt = Date.now();
+
+      await capturePageSnapshot(page);
+
+      assert.ok(Date.now() - startedAt < 1_000, `${Date.now() - startedAt}ms 걸렸습니다.`);
+    } finally {
+      await page.close();
+    }
+  });
 });
 
 describe('waitForPageToSettle', () => {

@@ -181,10 +181,12 @@ function serializeDocumentForPreview() {
     }
   };
 
+  // 따옴표 없는 url() 값에는 '('가 올 수 없다. '('를 제외해야 'url(url(...'처럼 반복된 입력에서
+  // 정규식이 남은 문자열을 거듭 훑지 않는다(입력 길이에 비례하는 시간으로 끝난다).
   const resolveCssUrls = (cssText) =>
     cssText
       .replace(
-        /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)"'\s]+))\s*\)/gi,
+        /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^()"'\s]+))\s*\)/gi,
         (match, doubleQuoted, singleQuoted, unquoted) => {
           const value = doubleQuoted ?? singleQuoted ?? unquoted;
           const resolvedValue = resolveUrl(value);
@@ -249,6 +251,8 @@ function serializeDocumentForPreview() {
     }
   };
 
+  const serializeRules = (rules) => Array.from(rules, (rule) => rule.cssText).join('\n');
+
   const isChangedThroughCssom = (styleElement, rules) => {
     const text = styleElement.textContent ?? '';
 
@@ -258,20 +262,18 @@ function serializeDocumentForPreview() {
 
     try {
       const parsedSheet = new CSSStyleSheet();
-      // replaceSync는 @import를 무시하므로 비교할 때 양쪽 모두 @import를 뺀다.
-      const liveRuleCount = Array.from(rules).filter(
-        (rule) => !(rule instanceof CSSImportRule)
-      ).length;
+      // 같은 엔진으로 원문을 다시 파싱해 규칙 내용을 비교한다. 규칙 수가 같아도 insertRule·
+      // rule.style 변경처럼 CSSOM으로 바뀐 내용을 찾아낸다. replaceSync는 @import를 무시하므로
+      // 실제 시트에서도 @import를 빼고 비교한다.
+      const liveRules = Array.from(rules).filter((rule) => !(rule instanceof CSSImportRule));
 
       parsedSheet.replaceSync(text);
 
-      return parsedSheet.cssRules.length !== liveRuleCount;
+      return serializeRules(parsedSheet.cssRules) !== serializeRules(liveRules);
     } catch {
       return false;
     }
   };
-
-  const serializeRules = (rules) => Array.from(rules, (rule) => rule.cssText).join('\n');
 
   const inertDocument = document.implementation.createHTMLDocument('');
   const root = inertDocument.importNode(document.documentElement, true);
