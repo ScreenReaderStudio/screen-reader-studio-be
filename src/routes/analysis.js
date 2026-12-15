@@ -1,10 +1,6 @@
 import express from 'express';
 
-import {
-  performAnalysis,
-  saveAnalysisResult,
-  getAnalysisResult,
-} from '../controllers/analysisController.js';
+import { saveAnalysisResult, getAnalysisResult } from '../controllers/analysisController.js';
 import { authenticateToken } from '../middleware/authMiddleware.js';
 import {
   cancelAnalysisJob,
@@ -15,7 +11,6 @@ import {
 
 const router = express.Router();
 
-router.post('/perform', performAnalysis);
 router.post('/jobs', createAnalysisJob);
 router.get('/jobs/:jobId', getAnalysisJob);
 router.get('/jobs/:jobId/result', getAnalysisJobResult);

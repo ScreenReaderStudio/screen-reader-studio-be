@@ -125,6 +125,19 @@ describe('analyzeAccessibility', () => {
     assert.match(result.pageContent, /window\.addEventListener/);
   });
 
+  it('내부 네트워크 URL은 브라우저를 실행하기 전에 차단한다', async () => {
+    const fixture = createBrowserFixture();
+
+    await assert.rejects(
+      analyzeAccessibility(
+        { url: 'http://127.0.0.1:8080/admin', screenReader: 'nvda' },
+        { browserLauncher: fixture.launcher }
+      ),
+      (error) => error.code === 'TARGET_SECURITY_BLOCKED' && error.status === 403
+    );
+    assert.equal(fixture.launcher.options, undefined);
+  });
+
   it('클라이언트 취소 시 진행 중인 분석과 브라우저를 종료한다', async () => {
     const fixture = createBrowserFixture();
     const abortController = new AbortController();

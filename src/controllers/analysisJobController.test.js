@@ -52,6 +52,23 @@ describe('analysis jobs API validation', () => {
     assert.equal(response.body.code, 'INVALID_REQUEST');
   });
 
+  it('URL과 HTML을 동시에 전달하면 DB 접근 전에 400으로 거부한다', async () => {
+    const request = {
+      body: {
+        url: 'https://example.com',
+        htmlContent: '<main></main>',
+        screenReader: 'voiceover',
+      },
+      get: () => 'a'.repeat(43),
+    };
+    const response = createResponse();
+
+    await createAnalysisJob(request, response);
+
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.body.code, 'INVALID_REQUEST');
+  });
+
   it('잘못된 작업 ID는 존재 여부를 노출하지 않고 404를 반환한다', async () => {
     const request = {
       params: { jobId: 'not-a-uuid' },

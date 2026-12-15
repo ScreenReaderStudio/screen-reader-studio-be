@@ -568,7 +568,9 @@ API 서버와 worker는 현재 같은 Render 프로세스 안에서 실행되지
 결과가 준비되기 전 조회는 `409 JOB_NOT_READY`, 만료된 작업은 `410 JOB_EXPIRED`, 잘못된
 ID나 토큰은 정보 노출을 막기 위해 모두 `404 JOB_NOT_FOUND`로 응답합니다. 대기열이 설정된
 최대치에 도달하면 `429 RATE_LIMITED`와 `Retry-After`를 반환합니다. 기존
-`POST /api/analysis/perform`은 단계적 전환과 호환성을 위해 당분간 유지했습니다.
+`POST /api/analysis/perform`은 단계적 전환을 위해 남겨 두었다가, 프론트엔드가 작업 API로
+옮긴 뒤 제거했습니다. 이 API는 인증과 대기열 없이 요청마다 Chromium을 실행해 전역 동시 실행
+제한을 우회할 수 있었습니다.
 
 #### 3. 클라이언트 비밀값과 멱등성으로 안전하게 재시도
 
