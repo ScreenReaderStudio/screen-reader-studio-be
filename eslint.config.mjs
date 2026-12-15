@@ -14,7 +14,7 @@ export default [
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['src/services/analysis/pageAnalyzer.js'],
+    files: ['src/services/analysis/pageAnalyzer.js', 'src/services/analysis/pageSnapshot.js'],
     languageOptions: {
       globals: {
         ...globals.browser,

@@ -6,6 +6,7 @@ import {
   ANALYSIS_TIMEOUT_MS,
   BROWSER_CLOSE_TIMEOUT_MS,
   BROWSER_LAUNCH_TIMEOUT_MS,
+  CAPTURE_VIEWPORT,
   NAVIGATION_TIMEOUT_MS,
   PAGE_OPERATION_TIMEOUT_MS,
 } from './config.js';
@@ -55,6 +56,7 @@ export function createBrowserLaunchOptions(environment = process.env) {
   return {
     headless: true,
     timeout: BROWSER_LAUNCH_TIMEOUT_MS,
+    defaultViewport: CAPTURE_VIEWPORT,
     args,
     env: createBrowserEnvironment(environment),
   };

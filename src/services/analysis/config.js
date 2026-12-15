@@ -44,6 +44,15 @@ export const NETWORK_IDLE_TIMEOUT_MS = readPositiveInteger('NETWORK_IDLE_TIMEOUT
   max: 10_000,
 });
 
+// 페이지가 스크립트로 화면을 다 그릴 때까지 기다리는 전체 시간. 넘으면 그 시점의 화면을 캡처한다.
+export const PAGE_SETTLE_TIMEOUT_MS = readPositiveInteger('PAGE_SETTLE_TIMEOUT_MS', 15_000, {
+  min: 1_000,
+  max: 60_000,
+});
+
+// VoiceOver와 NVDA는 데스크톱 스크린 리더이므로 데스크톱 레이아웃을 기준으로 분석한다.
+export const CAPTURE_VIEWPORT = Object.freeze({ width: 1280, height: 800 });
+
 export const MAX_HTML_LENGTH = readPositiveInteger('MAX_HTML_LENGTH', 1_000_000, {
   min: 1_000,
   max: 5_000_000,
