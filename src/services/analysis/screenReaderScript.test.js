@@ -86,6 +86,19 @@ describe('generateScreenReaderScript', () => {
     assert.deepEqual(texts(script), ['첫째', '둘째', '셋째']);
   });
 
+  it('합친 줄은 그 글을 감싼 가장 가까운 요소를 가리키고, id가 있는 요소부터 selector를 줄인다', async () => {
+    const script = await readScript(`
+      <p><span><strong id="first">하나</strong> <em id="second">둘</em></span></p>
+      <main id="content"><p><span><b>셋</b> <i>넷</i></span></p></main>`);
+
+    assert.deepEqual(script, [
+      { text: '하나 둘', selector: 'html > body > p > span' },
+      { text: '메인', selector: 'main#content', targets: [{ landmark: true }] },
+      { text: '셋 넷', selector: 'main#content > p > span' },
+      { text: '메인의 끝', selector: 'main#content' },
+    ]);
+  });
+
   it('숨긴 내용과 장식 이미지는 읽지 않고, 화면에만 숨긴 글은 읽는다', async () => {
     const script = await readScript(`
       <style>.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }</style>

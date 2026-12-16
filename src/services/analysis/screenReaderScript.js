@@ -335,19 +335,20 @@ function indexDocumentOrderInPage() {
   return order;
 }
 
-// 페이지 안에서 실행한다. 대본 줄을 누르면 미리보기에서 강조할 수 있도록 CSS selector를 만들고,
-// Tab 순서 · 표 크기처럼 접근성 트리에 없는 정보를 DOM에서 읽는다.
+// 페이지 안에서 실행한다. 대본 줄을 누르면 미리보기에서 강조할 수 있도록 html부터 요소까지의
+// CSS selector 경로를 만들고, Tab 순서 · 표 크기처럼 접근성 트리에 없는 정보를 DOM에서 읽는다.
+// 경로는 줄을 합칠 때 공통 조상을 찾는 데 쓰고, 결과에는 shortenSelector로 줄여서 담는다.
 function describeDomNodesInPage(documentOrder, ...domNodes) {
-  function getCssSelector(el) {
+  function getCssPath(el) {
     const path = [];
 
     while (el && el.nodeType === Node.ELEMENT_NODE) {
       let selector = el.nodeName.toLowerCase();
 
       if (el.id) {
-        selector += '#' + CSS.escape(el.id);
-        path.unshift(selector);
-        break;
+        path.unshift(selector + '#' + CSS.escape(el.id));
+        el = el.parentNode;
+        continue;
       }
 
       let sib = el;
@@ -451,9 +452,9 @@ function describeDomNodesInPage(documentOrder, ...domNodes) {
     const owner = input.form ?? input.getRootNode();
     const scope =
       owner instanceof Element
-        ? 'form ' + getCssSelector(owner) + ' in ' + getCssSelector(getLightDomElement(owner))
+        ? 'form ' + getCssPath(owner) + ' in ' + getCssPath(getLightDomElement(owner))
         : owner instanceof ShadowRoot
-          ? 'shadow ' + getCssSelector(getLightDomElement(owner.host))
+          ? 'shadow ' + getCssPath(getLightDomElement(owner.host))
           : 'document';
     const radios = input.form
       ? Array.from(input.form.elements)
@@ -484,8 +485,8 @@ function describeDomNodesInPage(documentOrder, ...domNodes) {
 
     const target = getLightDomElement(element);
     const info = {
-      selector: getCssSelector(target),
-      lineSelector: getCssSelector(getLineElement(target, isText)),
+      path: getCssPath(target),
+      linePath: getCssPath(getLineElement(target, isText)),
       documentIndex: documentOrder?.get(target) ?? null,
       current: element.getAttribute('aria-current'),
       inputType: element instanceof HTMLInputElement ? element.type : null,
@@ -508,6 +509,15 @@ function describeDomNodesInPage(documentOrder, ...domNodes) {
 
     return info;
   });
+}
+
+// html부터 이어지는 경로를 id가 있는 가장 가까운 요소부터로 줄인다. 미리보기에서도 같은 요소를 가리킨다.
+// id는 CSS.escape로 감싸서 " > "나 "#"이 그대로 들어가지 않는다.
+function shortenSelector(path) {
+  const segments = path.split(' > ');
+  const idIndex = segments.findLastIndex((segment) => segment.includes('#'));
+
+  return segments.slice(Math.max(idIndex, 0)).join(' > ');
 }
 
 async function describeDomNodes(client, items) {
@@ -574,7 +584,15 @@ async function describeDomNodes(client, items) {
     }
 
     chunk.forEach((itemIndex, position) => {
-      infos[itemIndex] = result.value?.[position] ?? null;
+      const info = result.value?.[position];
+
+      infos[itemIndex] = info
+        ? {
+            ...info,
+            selector: shortenSelector(info.path),
+            lineSelector: shortenSelector(info.linePath),
+          }
+        : null;
     });
   }
 
@@ -661,13 +679,14 @@ function getFocusOrder(items, infos) {
   return new Map(ordered.map((index, position) => [index, position + 1]));
 }
 
-// 여러 selector가 가리키는 요소를 모두 감싸는 가장 가까운 요소의 selector. 루트부터 같은 경로까지 자른다.
-function getCommonSelector(selectors) {
-  if (selectors.length === 0) {
+// 여러 경로가 가리키는 요소를 모두 감싸는 가장 가까운 요소의 경로. html부터 같은 데까지 자른다.
+// id로 줄이기 전의 경로로 비교해야, id가 있는 요소끼리도 감싸는 요소를 찾는다.
+function getCommonPath(paths) {
+  if (paths.length === 0) {
     return '';
   }
 
-  const [first, ...rest] = selectors.map((selector) => selector.split(' > '));
+  const [first, ...rest] = paths.map((path) => path.split(' > '));
   let length = first.length;
 
   for (const segments of rest) {
@@ -725,19 +744,25 @@ function buildScript(items, infos, screenReader) {
 
     if (text) {
       // 블록 전체가 아니라 합친 내용을 감싸는 요소만 강조한다. 예를 들어 main 안의 label 글은 label을 가리킨다.
-      pushLine(text, getCommonSelector(pending.selectors) || pending.lineSelector, pending.targets);
+      const commonPath = getCommonPath(pending.paths);
+
+      pushLine(
+        text,
+        commonPath ? shortenSelector(commonPath) : pending.lineSelector,
+        pending.targets
+      );
     }
     pending = null;
   };
-  const appendInline = ({ part, selector, lineSelector, targets = [] }) => {
+  const appendInline = ({ part, path, lineSelector, targets = [] }) => {
     if (!(pending && lineSelector && pending.lineSelector === lineSelector)) {
       flush();
-      pending = { parts: [], selectors: [], lineSelector, targets: [] };
+      pending = { parts: [], paths: [], lineSelector, targets: [] };
     }
     pending.parts.push(part);
     // 인라인 요소 사이의 공백 글은 바깥 블록에 속하므로, 강조할 위치를 넓히지 않게 뺀다.
-    if (clean(part) && selector) {
-      pending.selectors.push(selector);
+    if (clean(part) && path) {
+      pending.paths.push(path);
     }
     pending.targets.push(...targets);
     lastTargets = pending.targets;
@@ -752,7 +777,7 @@ function buildScript(items, infos, screenReader) {
       return;
     }
     if (item.type === 'text') {
-      appendInline({ part: item.text, selector, lineSelector: info?.lineSelector ?? '' });
+      appendInline({ part: item.text, path: info?.path, lineSelector: info?.lineSelector ?? '' });
       return;
     }
     if (item.type === 'break') {
@@ -810,7 +835,12 @@ function buildScript(items, infos, screenReader) {
       const isInline = info?.lineSelector && info.lineSelector !== selector;
 
       if (mergeControls && isInline) {
-        appendInline({ part: ` ${text} `, selector, lineSelector: info.lineSelector, targets });
+        appendInline({
+          part: ` ${text} `,
+          path: info.path,
+          lineSelector: info.lineSelector,
+          targets,
+        });
       } else {
         flush();
         pushLine(text, selector, targets);
