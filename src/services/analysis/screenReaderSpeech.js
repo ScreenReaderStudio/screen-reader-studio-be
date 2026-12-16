@@ -63,6 +63,10 @@ const VOICEOVER = {
     meter: '레벨 표시기',
     separator: '구분 표시',
     frame: '프레임',
+    date: '날짜 필드',
+    dateTime: '날짜 및 시간 필드',
+    time: '시간 필드',
+    color: '색상 저장소',
   },
   containers: {
     banner: '배너',
@@ -104,7 +108,14 @@ const VOICEOVER = {
     },
     readonly: '',
     multiline: '',
-    haspopup: { true: '팝업 있음', menu: '팝업 있음', listbox: '팝업 있음', dialog: '팝업 있음' },
+    haspopup: {
+      true: '팝업 있음',
+      menu: '팝업 있음',
+      listbox: '팝업 있음',
+      dialog: '팝업 있음',
+      grid: '팝업 있음',
+      tree: '팝업 있음',
+    },
     current: {
       true: '현재 항목',
       page: '현재 페이지',
@@ -149,6 +160,10 @@ const NVDA = {
     meter: '',
     separator: '구분선',
     frame: '프레임',
+    date: '날짜 입력란',
+    dateTime: '날짜 입력란',
+    time: '날짜 입력란',
+    color: '색상 선택기',
   },
   // 랜드마크는 "탐색 랜드마크"처럼 랜드마크 이름 뒤에 "랜드마크"를 붙여 읽는다 (speech.py getControlFieldSpeech).
   landmarks: {
@@ -195,6 +210,8 @@ const NVDA = {
       menu: '하위 메뉴',
       listbox: '목록 열기',
       dialog: '대화상자 열기',
+      grid: '그리드 열기',
+      tree: '트리 열기',
     },
     current: {
       true: '현재 항목',

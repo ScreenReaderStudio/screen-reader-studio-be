@@ -40,6 +40,11 @@ const CONTROL_ROLES = {
   separator: 'separator',
   Iframe: 'frame',
   heading: 'heading',
+  // <input type="date"> · datetime-local · month · week · time · color
+  Date: 'date',
+  DateTime: 'dateTime',
+  InputTime: 'time',
+  ColorWell: 'color',
 };
 
 // 들어갈 때와 나올 때 알리는 영역과 구조. 안의 내용은 그 사이에 한 줄씩 읽는다.
@@ -99,10 +104,13 @@ const VALUE_ROLES = new Set([
   'spinbutton',
   'progressbar',
   'meter',
+  'date',
+  'dateTime',
+  'time',
+  'color',
 ]);
 const TABLE_ROLES = new Set(['table', 'grid', 'treegrid']);
 const CELL_ROLES = new Set(['cell', 'gridcell', 'columnheader', 'rowheader']);
-const HEADING_FOCUS_ROLES = new Set(['link', 'button']);
 
 function clean(value) {
   if (value === undefined || value === null) {
@@ -135,6 +143,28 @@ function findDescendants(node, byId, targetRoles, stopRoles = new Set()) {
       continue;
     }
     if (!child.ignored && stopRoles.has(role)) {
+      continue;
+    }
+
+    stack.push(...[...(child.childIds ?? [])].reverse());
+  }
+
+  return found;
+}
+
+// node 아래에서 포커스를 받을 수 있는 노드. 찾은 노드의 안쪽으로는 더 들어가지 않는다.
+function findFocusableDescendants(node, byId) {
+  const found = [];
+  const stack = [...(node.childIds ?? [])].reverse();
+
+  while (stack.length > 0) {
+    const child = byId.get(stack.pop());
+
+    if (!child) {
+      continue;
+    }
+    if (!child.ignored && readProperties(child).focusable === true) {
+      found.push(child);
       continue;
     }
 
@@ -240,28 +270,28 @@ function linearizeTree(nodes) {
       push({ type: 'text', node, text });
       continue;
     }
+    const isFocusable = node !== root && readProperties(node).focusable === true;
+
     if (role in CONTROL_ROLES) {
-      if (role !== 'heading') {
-        push({ type: 'control', node, role: CONTROL_ROLES[role] });
-        continue;
-      }
-
-      // 제목 안의 링크 · 버튼은 제목 줄에서 함께 읽지만, Tab으로는 따로 옮겨 갈 수 있다.
-      const focusables = findDescendants(node, byId, HEADING_FOCUS_ROLES).filter(
-        (child) => readProperties(child).focusable === true
-      );
-
       push({
         type: 'control',
         node,
-        role: 'heading',
-        hasLink: findDescendants(node, byId, new Set(['link'])).length > 0,
+        role: CONTROL_ROLES[role],
+        hasLink: role === 'heading' && findDescendants(node, byId, new Set(['link'])).length > 0,
       });
-      focusables.forEach((child) => {
-        push({ type: 'nested', node: child, role: CONTROL_ROLES[child.role.value] });
-      });
+
+      // 컨트롤 줄에서 함께 읽은 자손 중 Tab으로 따로 옮겨 갈 수 있는 것.
+      // 제목 안의 링크 · 입력란처럼 컨트롤 자신은 포커스를 받지 않고 안쪽 요소가 받는 경우다.
+      if (!isFocusable) {
+        findFocusableDescendants(node, byId).forEach((child) => {
+          push({ type: 'nested', node: child, role: CONTROL_ROLES[child.role?.value] ?? '' });
+        });
+      }
       continue;
     }
+
+    let hasLine = false;
+
     if (role in CONTAINER_ROLES) {
       const name = clean(node.name?.value);
       const containerRole = CONTAINER_ROLES[role];
@@ -275,7 +305,13 @@ function linearizeTree(nodes) {
         });
 
         stack.push({ end: { ...start, type: 'end' } });
+        hasLine = true;
       }
+    }
+
+    // tabindex="0"인 div처럼 따로 읽는 줄이 없어도 Tab으로 옮겨 갈 수 있으면 Tab 순서에 넣는다.
+    if (isFocusable && !hasLine) {
+      push({ type: 'focus', node });
     }
 
     pushChildren();
@@ -284,8 +320,24 @@ function linearizeTree(nodes) {
   return items;
 }
 
-// 페이지 안에서 실행한다. 대본 줄을 누르면 미리보기에서 강조할 수 있도록 CSS selector를 만든다.
-function describeDomNodesInPage(...domNodes) {
+// 페이지 안에서 실행한다. 문서의 요소마다 문서 순서 번호를 매긴다.
+// shadow DOM 안 요소는 호스트의 번호를 쓰므로 바깥 문서의 요소만 센다.
+function indexDocumentOrderInPage() {
+  const order = new Map();
+  const walker = document.createTreeWalker(document, NodeFilter.SHOW_ELEMENT);
+  let index = 0;
+
+  while (walker.nextNode()) {
+    order.set(walker.currentNode, index);
+    index += 1;
+  }
+
+  return order;
+}
+
+// 페이지 안에서 실행한다. 대본 줄을 누르면 미리보기에서 강조할 수 있도록 CSS selector를 만들고,
+// Tab 순서 · 표 크기처럼 접근성 트리에 없는 정보를 DOM에서 읽는다.
+function describeDomNodesInPage(documentOrder, ...domNodes) {
   function getCssSelector(el) {
     const path = [];
 
@@ -363,6 +415,61 @@ function describeDomNodesInPage(...domNodes) {
     return el;
   }
 
+  // 셀이 차지하는 칸을 표시해 가며 열 수를 센다. colspan · rowspan으로 합친 칸도 한 열씩 센다.
+  function countTableColumns(table) {
+    const occupied = [];
+    let columns = 0;
+
+    Array.from(table.rows).forEach((row, rowIndex) => {
+      occupied[rowIndex] ??= [];
+      let column = 0;
+
+      Array.from(row.cells).forEach((cell) => {
+        while (occupied[rowIndex][column]) {
+          column += 1;
+        }
+
+        const colSpan = Math.min(Math.max(cell.colSpan, 1), 1000);
+        const rowSpan = Math.min(Math.max(cell.rowSpan, 1), table.rows.length - rowIndex);
+
+        for (let r = 0; r < rowSpan; r += 1) {
+          occupied[rowIndex + r] ??= [];
+          for (let c = 0; c < colSpan; c += 1) {
+            occupied[rowIndex + r][column + c] = true;
+          }
+        }
+        column += colSpan;
+        columns = Math.max(columns, column);
+      });
+    });
+
+    return columns;
+  }
+
+  // 같은 폼(폼 밖이면 같은 문서 · shadow root) 안에서 이름이 같은 라디오 버튼은 한 그룹이다.
+  function getRadioGroup(input) {
+    const owner = input.form ?? input.getRootNode();
+    const scope =
+      owner instanceof Element
+        ? 'form ' + getCssSelector(owner) + ' in ' + getCssSelector(getLightDomElement(owner))
+        : owner instanceof ShadowRoot
+          ? 'shadow ' + getCssSelector(getLightDomElement(owner.host))
+          : 'document';
+    const radios = input.form
+      ? Array.from(input.form.elements)
+      : Array.from(owner.querySelectorAll('input')).filter((radio) => !radio.form);
+    const members = radios.filter(
+      (radio) =>
+        radio instanceof HTMLInputElement && radio.type === 'radio' && radio.name === input.name
+    );
+
+    return {
+      key: scope + ' ' + input.name,
+      // 그룹에 선택된 버튼이 있으면 그 버튼만, 없으면 그룹의 첫 버튼이 Tab으로 옮겨 가는 곳이다.
+      hasChecked: members.some((radio) => radio.checked),
+    };
+  }
+
   return domNodes.map((domNode) => {
     if (!(domNode instanceof Node)) {
       return null;
@@ -376,15 +483,30 @@ function describeDomNodesInPage(...domNodes) {
     }
 
     const target = getLightDomElement(element);
-
-    return {
+    const info = {
       selector: getCssSelector(target),
       lineSelector: getCssSelector(getLineElement(target, isText)),
+      documentIndex: documentOrder?.get(target) ?? null,
       current: element.getAttribute('aria-current'),
       inputType: element instanceof HTMLInputElement ? element.type : null,
       tagName: element.tagName.toLowerCase(),
       tabIndex: element.tabIndex,
     };
+
+    if (isText) {
+      return info;
+    }
+    if (element instanceof HTMLTableElement) {
+      info.tableColumns = countTableColumns(element);
+    }
+    if (element instanceof HTMLInputElement && element.type === 'radio' && element.name) {
+      const group = getRadioGroup(element);
+
+      info.radioGroup = group.key;
+      info.isRadioTabStop = element.checked || !group.hasChecked;
+    }
+
+    return info;
   });
 }
 
@@ -419,12 +541,29 @@ async function describeDomNodes(client, items) {
   const infos = items.map(() => null);
   const resolvedIndexes = objectIds.flatMap((objectId, index) => (objectId ? [index] : []));
 
+  if (resolvedIndexes.length === 0) {
+    return infos;
+  }
+
+  // 문서 순서 번호는 결과를 돌려받지 않고 페이지 안에 둔 채, 아래 호출마다 인자로 넘긴다.
+  const order = await client
+    .send('Runtime.callFunctionOn', {
+      functionDeclaration: indexDocumentOrderInPage.toString(),
+      objectId: objectIds[resolvedIndexes[0]],
+      objectGroup: OBJECT_GROUP,
+    })
+    .catch(() => null);
+  const orderArgument =
+    order?.result?.objectId && !order.exceptionDetails
+      ? { objectId: order.result.objectId }
+      : { value: null };
+
   for (let start = 0; start < resolvedIndexes.length; start += DESCRIBE_CHUNK_SIZE) {
     const chunk = resolvedIndexes.slice(start, start + DESCRIBE_CHUNK_SIZE);
     const { result, exceptionDetails } = await client.send('Runtime.callFunctionOn', {
       functionDeclaration: describeDomNodesInPage.toString(),
       objectId: objectIds[chunk[0]],
-      arguments: chunk.map((index) => ({ objectId: objectIds[index] })),
+      arguments: [orderArgument, ...chunk.map((index) => ({ objectId: objectIds[index] }))],
       returnByValue: true,
     });
 
@@ -483,20 +622,43 @@ function toSpeechControl(item, info) {
   };
 }
 
-// Tab을 누를 때 옮겨 가는 순서. 양수 tabindex가 먼저 작은 순서대로, 그다음 tabindex=0이 문서 순서대로 온다.
+// Tab을 누를 때 옮겨 가는 순서. 양수 tabindex가 먼저 작은 순서대로, 그다음 tabindex=0이 온다.
+// tabindex가 같으면 문서 순서를 따른다. aria-owns로 접근성 트리 순서가 바뀌어도 Tab 순서는 그대로다.
 function getFocusOrder(items, infos) {
   const candidates = items.flatMap((item, index) => {
-    const tabIndex = infos[index]?.tabIndex;
-    const isTarget = ['control', 'nested', 'start'].includes(item.type);
+    const info = infos[index];
+    const isTarget = ['control', 'nested', 'start', 'focus'].includes(item.type);
 
-    return isTarget && readProperties(item.node).focusable === true && tabIndex >= 0 ? [index] : [];
+    return isTarget &&
+      readProperties(item.node).focusable === true &&
+      info?.tabIndex >= 0 &&
+      info.isRadioTabStop !== false
+      ? [index]
+      : [];
   });
+  const byDocumentOrder = (a, b) =>
+    (infos[a].documentIndex ?? Infinity) - (infos[b].documentIndex ?? Infinity) || a - b;
   const positive = candidates
     .filter((index) => infos[index].tabIndex > 0)
-    .sort((a, b) => infos[a].tabIndex - infos[b].tabIndex || a - b);
-  const zero = candidates.filter((index) => infos[index].tabIndex === 0);
+    .sort((a, b) => infos[a].tabIndex - infos[b].tabIndex || byDocumentOrder(a, b));
+  const zero = candidates.filter((index) => infos[index].tabIndex === 0).sort(byDocumentOrder);
+  // 라디오 그룹은 Tab으로 한 번만 들어간다. 선택된 버튼이 없으면 Tab 순서에서 처음 만나는 버튼이다.
+  const seenRadioGroups = new Set();
+  const ordered = [...positive, ...zero].filter((index) => {
+    const group = infos[index].radioGroup;
 
-  return new Map([...positive, ...zero].map((index, position) => [index, position + 1]));
+    if (!group) {
+      return true;
+    }
+    if (seenRadioGroups.has(group)) {
+      return false;
+    }
+    seenRadioGroups.add(group);
+
+    return true;
+  });
+
+  return new Map(ordered.map((index, position) => [index, position + 1]));
 }
 
 // 여러 selector가 가리키는 요소를 모두 감싸는 가장 가까운 요소의 selector. 루트부터 같은 경로까지 자른다.
@@ -546,11 +708,16 @@ function buildScript(items, infos, screenReader) {
   const lines = [];
   let pending = null;
   let lastTargets = null;
+  // 따로 읽는 줄이 없는 포커스 대상(tabindex="0"인 div 등). 그 안의 내용을 읽는 다음 줄에 붙인다.
+  let focusTargets = [];
 
   const pushLine = (text, selector, targets = []) => {
     if (text) {
-      lines.push({ text, selector, targets });
-      lastTargets = targets;
+      const line = { text, selector, targets: [...focusTargets, ...targets] };
+
+      lines.push(line);
+      lastTargets = line.targets;
+      focusTargets = [];
     }
   };
   const flush = () => {
@@ -592,11 +759,38 @@ function buildScript(items, infos, screenReader) {
       flush();
       return;
     }
+    if (item.type === 'focus') {
+      const order = focusOrder.get(index);
+
+      if (!order) {
+        return;
+      }
+
+      const target = { selector, focusOrder: order };
+      const name = clean(item.node.name?.value);
+
+      if (name) {
+        target.text = name;
+      }
+      // 줄 안의 인라인 요소면 지금 읽고 있는 줄에, 아니면 다음 줄에 붙인다.
+      if (pending && info?.lineSelector && pending.lineSelector === info.lineSelector) {
+        pending.targets.push(target);
+      } else {
+        flush();
+        focusTargets.push(target);
+      }
+      return;
+    }
     if (item.type === 'control' || item.type === 'nested') {
       const control = toSpeechControl(item, info);
       const order = focusOrder.get(index);
-      const target = { text: speakControl(screenReader, control, 'jump'), selector };
+      const jumpText = speakControl(screenReader, control, 'jump');
+      const target = { selector };
 
+      // 이름도 역할 단어도 없으면 비워 두고, 화면에서는 줄의 글로 보여 준다.
+      if (jumpText) {
+        target.text = jumpText;
+      }
       if (control.role === 'heading') {
         target.headingLevel = control.level;
       }
@@ -624,7 +818,12 @@ function buildScript(items, infos, screenReader) {
       return;
     }
     if (item.type === 'start') {
-      const container = { role: item.role, name: clean(item.node.name?.value), size: item.size };
+      // HTML 표는 colspan으로 합친 칸까지 DOM에서 센 열 수를 쓴다.
+      const size =
+        item.size && info?.tableColumns !== undefined
+          ? { ...item.size, columns: info.tableColumns }
+          : item.size;
+      const container = { role: item.role, name: clean(item.node.name?.value), size };
       const order = focusOrder.get(index);
       const target = { text: speakContainerStart(screenReader, container, 'jump'), selector };
 
@@ -649,6 +848,10 @@ function buildScript(items, infos, screenReader) {
     }
   });
   flush();
+  // 문서 끝에 남은 포커스 대상은 마지막 줄에 붙인다.
+  if (focusTargets.length > 0) {
+    lines.at(-1)?.targets.push(...focusTargets);
+  }
 
   return lines.map(compactTargets);
 }

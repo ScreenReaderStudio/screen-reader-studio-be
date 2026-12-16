@@ -165,6 +165,33 @@ describe('generateScreenReaderScript', () => {
       ]);
       assert.equal(script[2].targets[0].text, '메뉴 버튼 축소됨 하위 메뉴 사이드 메뉴를 엽니다');
     });
+
+    it('날짜 · 시간 · 색상 입력과 팝업 종류도 스크린 리더 문구로 읽는다', async () => {
+      const fields = `
+        <div><input type="date" aria-label="시작일" value="2026-12-16"></div>
+        <div><input type="datetime-local" aria-label="회의"></div>
+        <div><input type="time" aria-label="시각" value="09:30"></div>
+        <div><input type="color" aria-label="색" value="#ff0000"></div>
+        <div><button aria-haspopup="grid">날짜 고르기</button></div>
+        <div><button aria-haspopup="tree">폴더 고르기</button></div>`;
+
+      assert.deepEqual(texts(await readScript(fields)), [
+        '날짜 필드, 시작일, 2026-12-16',
+        '날짜 및 시간 필드, 회의',
+        '시간 필드, 시각, 09:30',
+        '색상 저장소, 색, #ff0000',
+        '버튼, 날짜 고르기, 팝업 있음',
+        '버튼, 폴더 고르기, 팝업 있음',
+      ]);
+      assert.deepEqual(texts(await readScript(fields, 'nvda')), [
+        '시작일 날짜 입력란 2026-12-16',
+        '회의 날짜 입력란',
+        '시각 날짜 입력란 09:30',
+        '색 색상 선택기 #ff0000',
+        '버튼 그리드 열기 날짜 고르기',
+        '버튼 트리 열기 폴더 고르기',
+      ]);
+    });
   });
 
   it('영역 · 목록 · 표에 들어갈 때와 나올 때 알리고, 안의 글을 영역 줄에 겹쳐 읽지 않는다', async () => {
@@ -214,6 +241,17 @@ describe('generateScreenReaderScript', () => {
     ]);
   });
 
+  it('표의 열 수는 colspan · rowspan으로 합친 칸까지 센다', async () => {
+    const script = await readScript(`
+      <table>
+        <tr><th rowspan="2">분기</th><th colspan="2">매출</th></tr>
+        <tr><th>국내</th><th>해외</th></tr>
+        <tr><td colspan="2">합계</td><td>30</td></tr>
+      </table>`);
+
+    assert.equal(script[0].text, '표, 3행, 3열');
+  });
+
   it('줄마다 Tab 순서와 제목 · 랜드마크로 바로 옮겨 갈 대상을 붙인다', async () => {
     const script = await readScript(
       `<nav aria-label="주 메뉴"><a href="/a">소개</a></nav>
@@ -250,6 +288,57 @@ describe('generateScreenReaderScript', () => {
           selector: 'html > body > div > button',
           targets: [{ text: '먼저 버튼', focusOrder: 1 }],
         },
+      ]
+    );
+  });
+
+  it('tabindex가 같으면 Tab은 문서 순서로 옮겨 가고, 라디오 그룹에는 한 번만 들어간다', async () => {
+    const script = await readScript(`
+      <div role="list" aria-owns="moved"><div role="listitem"><button>첫째</button></div></div>
+      <button>둘째</button>
+      <div role="listitem" id="moved"><button>셋째</button></div>
+      <form>
+        <input type="radio" name="size" aria-label="작게">
+        <input type="radio" name="size" aria-label="크게">
+        <input type="radio" name="color" aria-label="빨강">
+        <input type="radio" name="color" aria-label="파랑" checked>
+      </form>
+      <input type="radio" name="size" aria-label="폼 밖">`);
+    const focusOrder = script
+      .filter((line) => line.targets?.some((target) => target.focusOrder))
+      .map((line) => [line.text, line.targets[0].focusOrder]);
+
+    // aria-owns로 읽는 순서가 바뀐 셋째 버튼도 Tab으로는 문서 순서대로 옮겨 간다.
+    assert.deepEqual(focusOrder, [
+      ['버튼, 첫째', 1],
+      ['버튼, 셋째', 3],
+      ['버튼, 둘째', 2],
+      ['라디오 버튼, 작게, 선택 해제됨', 4],
+      ['라디오 버튼, 파랑, 선택됨', 5],
+      ['라디오 버튼, 폼 밖, 선택 해제됨', 6],
+    ]);
+  });
+
+  it('제목 안 입력란과 따로 읽는 줄이 없는 포커스 요소도 Tab으로 옮겨 갈 대상에 넣는다', async () => {
+    const script = await readScript(`
+      <h2>검색 <input aria-label="검색어"></h2>
+      <div tabindex="0"><p>카드 내용</p></div>
+      <p>문단 안 <span tabindex="0">인라인 대상</span></p>
+      <div tabindex="0" aria-label="빈 영역"></div>`);
+
+    assert.deepEqual(
+      script.map((line) => line.targets),
+      [
+        [
+          { headingLevel: 2 },
+          { text: '텍스트 필드, 검색어', selector: 'html > body > h2 > input', focusOrder: 1 },
+        ],
+        [{ selector: 'html > body > div', focusOrder: 2 }],
+        [
+          { selector: 'html > body > p > span', focusOrder: 3 },
+          // 문서 끝에서 다음 줄이 없으면 마지막 줄에 붙인다.
+          { text: '빈 영역', selector: 'html > body > div:nth-of-type(2)', focusOrder: 4 },
+        ],
       ]
     );
   });
