@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # CI에서는 git hook을 설치하지 않는다.
+      HUSKY: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      # npm ci의 postinstall이 받는 테스트용 Chrome(puppeteer.config.cjs의 .cache/puppeteer)을 재사용한다.
+      - uses: actions/cache@v6
+        with:
+          path: .cache/puppeteer
+          key: puppeteer-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - run: npm ci
+
+      # Ubuntu 24.04는 AppArmor로 비특권 user namespace를 막아 Chromium sandbox가 뜨지 않는다.
+      # sandbox를 끄지 않고 운영 기본값과 같은 상태로 테스트하려고 이 제한만 푼다.
+      - name: Allow Chromium sandbox
+        run: echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+
+      - run: npm run lint
+
+      - run: npm test
