@@ -14,7 +14,11 @@ export default [
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['src/services/analysis/pageAnalyzer.js', 'src/services/analysis/pageSnapshot.js'],
+    files: [
+      'src/services/analysis/pageAnalyzer.js',
+      'src/services/analysis/pageSnapshot.js',
+      'src/services/analysis/screenReaderScript.js',
+    ],
     languageOptions: {
       globals: {
         ...globals.browser,
