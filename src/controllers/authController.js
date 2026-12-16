@@ -1,14 +1,9 @@
 import { processKakaoLogin } from '../services/authService.js';
+import { clearAccessTokenCookie, setAccessTokenCookie } from './authCookie.js';
 
 export const handleLogout = (req, res) => {
   try {
-    res.cookie('accessToken', '', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: '/',
-      maxAge: 0,
-    });
+    clearAccessTokenCookie(res);
 
     res.status(200).json({ message: '성공적으로 로그아웃되었습니다.' });
   } catch (error) {
@@ -27,13 +22,7 @@ export const handleKakaoLogin = async (req, res) => {
 
     const { token, user } = await processKakaoLogin(code);
 
-    res.cookie('accessToken', token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      path: '/',
-      maxAge: 1000 * 60 * 60 * 24,
-    });
+    setAccessTokenCookie(res, token);
 
     res.status(200).json({ user });
   } catch (error) {
